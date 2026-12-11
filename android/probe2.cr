@@ -67,4 +67,59 @@ GC.collect
 puts "4: collect with nursery ok"
 Gcry.default_heap.minor_collect(coalesce: false)
 puts "5: minor ok"
+
+# диагностика: типы мусора — освобождаются ли?
+# 1) строки (atomic): уже проверено — да
+# 2) Array (pointer-блоки)
+before = GC.stats.heap_size
+200.times do
+  Array.new(1024) { |i| "churn-#{i}-" + ("z" * 32) }
+end
+GC.collect
+after = GC.stats.heap_size
+puts "ARRAY garbage: heap #{before / 1048576}MB -> #{after / 1048576}MB"
+
+# 3) класс-объекты + финалайзеры
+class FinP
+  @@cnt = Atomic(Int32).new(0)
+
+  def self.cnt
+    @@cnt.get
+  end
+
+  def finalize
+    @@cnt.add(1)
+  end
+end
+
+def mk_fin : Nil
+  FinP.new
+end
+
+cnt0 = FinP.cnt
+10.times { mk_fin }
+30.times do
+  GC.collect
+  sleep 5.milliseconds
+end
+puts "MAIN-THREAD finalizers: #{FinP.cnt - cnt0}/10"
+
+# тот же тест в файбере (контекст спек-фреймворка)
+done = Channel(Nil).new
+spawn do
+  cnt1 = FinP.cnt
+  10.times { mk_fin }
+  30.times do
+    GC.collect
+    Fiber.yield
+  end
+  b = GC.stats.heap_size
+  200.times do
+    Array.new(1024) { |i| "fchurn-#{i}-" + ("z" * 32) }
+  end
+  GC.collect
+  puts "FIBER finalizers: #{FinP.cnt - cnt1}/10, array heap #{b / 1048576}MB -> #{GC.stats.heap_size / 1048576}MB"
+  done.send(nil)
+end
+done.receive
 puts holder.not_nil!.object_id
