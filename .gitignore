@@ -1,0 +1,11 @@
+# вложенные репо со своей историей
+crystal/
+gcry/
+
+# артефакты сборки
+bin/
+*.dwarf
+bench/deadline_bench_wb
+bench/pause_bench*
+build_compiler.log
+.crystal/

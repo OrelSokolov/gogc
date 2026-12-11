@@ -1,0 +1,6 @@
+name: gogc
+version: 0.1.0
+
+description: |
+  Training ground for a Go-style GC in Crystal: soundness specs, pause
+  meter, compiler-fork write barrier, concurrent mark on top of -Dgc_none.
