@@ -19,7 +19,14 @@ fun gogc_segv2(sig : LibC::Int, info : LibC::SiginfoT*, ctx : Void*) : Nil
     LibCDbg.dprintf(2, "WBDBG c[%d]=%p\n".to_unsafe, i, c[i])
     i += 1
   end
-  # и стек: вернуть адреса из рамок — raw скан 512 слов от ctx-окрестности
+  # ground truth: maps на момент краша
+  fd = LibC.open("/proc/self/maps".to_unsafe.as(LibC::Char*), 0)
+  if fd >= 0
+    buf = uninitialized UInt8[16384]
+    n = LibC.read(fd, buf.to_unsafe.as(Void*), 16384)
+    LibC.write(2, buf.to_unsafe.as(Void*), n) if n > 0
+    LibC.close(fd)
+  end
   LibCDbg._exit(139)
 end
 
@@ -52,6 +59,7 @@ puts "3: second collect ok"
 
 # теперь nursery
 heap = Gcry.default_heap
+LibCDbg.dprintf(2, "WBDBG heap span lo=%p hi=%p\n".to_unsafe, heap.heap_span_lo, heap.heap_span_hi)
 heap.nursery_enabled = true
 heap.nursery_threshold = 2_u64 * 1024 * 1024
 GC.enable
