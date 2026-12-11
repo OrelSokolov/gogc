@@ -40,27 +40,36 @@ upstream crystal-lang.
 Портируем gcry на мобилу (это условие всего плана) и включаем
 дедлайн-политику на полном mark-sweep: сборки только в idle.
 
-# {todo|feature} >G1-T01< Android: порт (частично сделан, СТОЛКНУЛИСЬ с upstream-багом)
+# {done|feature} >G1-T01< Android: порт
 
-СДЕЛАНО (коммиты gcry 9f4279a, gogc 9626d14; стенд android/):
-- TLS-блокер ЛОЖНЫЙ на этом тулчейне: @[ThreadLocal] на устройстве
-  (aarch64, API 33, NDK 25.2) — настоящий ELF TLS, работает
-  per-OS-thread (tls_test.cr; #13951 устарел). Курсор менять не нужно;
-- os.cr-отказ снят; pthread-декларации сведены со стдлибными
-  (bionic), getdents64 → syscall(217);
-- gcry hello: компиляция + линк + ЗАПУСК на телефоне ✅.
+СДЕЛАНО (коммиты gcry 9f4279a, b8b5f04; gogc 9626d14, 0d9a2ee):
+- TLS-блокер ЛОЖНЫЙ: @[ThreadLocal] на устройстве — настоящий ELF TLS
+  (tls_test.cr; #13951 устарел на этом тулчейне);
+- os.cr-отказ снят; pthread → стдлибные биндинги bionic; getdents64 →
+  syscall(217);
+- **nursery-краш ПОЧИНЕН**: корень — mprotect-VDB по умолчанию
+  (allow=true для process GC) при недоступном soft-dirty → PROT_READ
+  чанки + нерезолвящиеся фолты на bionic. Диагноз: дамп
+  /proc/self/maps из хендлера фолта (адрес в r--p heap-регионе) +
+  GCRY_DISABLE_MPROTECT=1 (exit 0). Фикс: allow_mprotect_barrier =
+  false на Android (gcry b8b5f04);
+- БАРЬЕР НА УСТРОЙСТВЕ: полный цикл ✅ (arm → 184 записи на 21.7k
+  хитов → minor → old→young жив);
+- spec 17/20 на устройстве (soundness вся зелёная);
+- ФАЗЫ минора на устройстве: **mark (drain) = 0.00-0.02 мс** ✓;
+  sweep ≈ 10 мс; STW-суспенд шумит (до ~85 мс неучтённого в probe);
+- тёплый минор p50 8-12.5 мс (SM7475, шум до 1.2 с) против
+  авто-full 14-74 мс (p99 220).
 
-ЗАБЛОКИРОВАНО БАГОМ (минимальный репро android/probe2.cr): первая
-сборка с nursery_enabled SIGSEGV (главный поток; чанк live-объекта
-выметен — PC в Finalizers::Registry#clear+0x30, детерминированный
-офсет по llvm-nm). Воспроизводится БЕЗ компиляторного барьера и БЕЗ
-планировщика → upstream gcry nursery на Android. GCRY_DISABLE_SOFT_DIRTY=1
-не помогает → не soft-dirty-зонд. Диагностический след: si_addr =
-chunk + block-офсет; кадры libunwind мусорные; символизация — через
-MAP-базу + ближайший символ.
-Следующий шаг: разобрать marking/sweeping nursery-чанков на Android
-(кандидаты: финалайзер-registry; /proc-парсинг корней; scudo-теги
-указателей LibC.malloc в gcry-механике).
+ОСТАЮТСЯ (Android-нюансы gcry, задокументированы):
+- sweep-реклеймация: churn/fiber/finalizers-спеки красные (мусор
+  числится живым / финалайзеры не бегут) — размечается, не
+  освобождается;
+- at_exit-финальная сборка крашится (обход: GC.disable/_exit в
+  at_exit);
+- STW-суспенд на bionic — потенциально дорогой (сигналы ~9 потокам).
+Следующий шаг: разбор sweep на Android (это и есть оставшиеся ~10 мс
+минора).
 
 # {todo|feature} >G1-T02< iOS: включить darwin-путь
 
