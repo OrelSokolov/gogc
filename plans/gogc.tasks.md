@@ -67,12 +67,34 @@ upstream crystal-lang.
   LIFO выполнял его ДО примеров (GC выключен на время тестов!).
   Правильный порядок (регистрация ДО require) → 17/17 × 3 + exit=0
   на устройстве (spec_all_android.cr, минус gogc_barrier_spec);
-- gogc_barrier_spec на устройстве: ТЕСТЫ ПРОХОДЯТ (маркеры
-  android/gogc_barrier_dbg_spec.cr), краш в хвосте спек-машинерии
-  после 3-го теста (не реплицируется минимально, boot19) — открыт;
+- gogc_barrier_spec на устройстве: ПОЧИНЕНО (gcry, gogc-write-barrier).
+  Диагноз (SEGV-хендлер с дампом карт/регистров + DWARF-символизация
+  кросс-объектника): фолт = `@results[status] << result` в спек-
+  машинерии, адрес в РАЗМАПЛЕННОМ регионе — live young Array-буфер
+  выметен минором и чанк ушёл в release. Корень: ДЫРА SOUNDNESS
+  remembered set — спек-машинерия мутировала old→young МЕЖДУ
+  ensure(disarm) барьерного теста и setup(arm) следующего; мутации
+  вне окна не записаны, а minor при gogc_compiler_barrier=true
+  пропускает old-walk и доверяет кольцу → буфер не помечен → выметен.
+  Фикс (3 части):
+  1. `gogc_wb_gapped` (collect.cr): сеттер барьера (в обе стороны) и
+     abort_incremental ставят gap → следующий minor делает полный
+     old-walk (кольцу не доверяем). Сбрасывается ТОЛЬКО завершённым
+     old-walk'ом — major НЕ сбрасывает (транзитивный mark не создаёт
+     записей remembered set);
+  2. major СОХРАНЯЕТ кольцо: `WriteBarrier.arm(..., keep_ring)` +
+     `arm_page_barrier_after_major → preserve_wb_ring: true` — major
+     не дренирует кольцо (scan_old — только миноры), записи (мутации
+     с прошлого минора) обязаны пережить его, иначе следующий минор
+     потеряет рёбра;
+  3. trust-dirty тоже гейтится gap'ом.
+  Цена: одноразовый full old-walk в первом minor после включения
+  барьера (замер deadline_bench 5MB: p50 не изменился, единственный
+  выброс ~7.7 мс = тот walk). Верификация: macOS 20/20 × 4, устройство
+  20/20 × 3 + exit=0 (ВКЛЮЧАЯ gogc_barrier_spec — впервые);
 - STW-суспенд на bionic — потенциально дорогой (сигналы ~9 потокам).
-Следующий шаг: хвост barrier-спеки + STW-суспенд (оставшиеся ~10 мс
-минора — sweep; см. minor_android.cr фазы).
+Следующий шаг: STW-суспенд (оставшиеся ~10 мс минора — sweep; см.
+minor_android.cr фазы).
 
 # {todo|feature} >G1-T02< iOS: включить darwin-путь
 

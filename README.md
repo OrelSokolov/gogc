@@ -63,6 +63,17 @@ A/B-инструментарий: `make spec` (Boehm) / `crystal spec -Dgc_none`
 (sound-фильтр реестром nursery-чанков — G3-T04), затем G4
 (конкурентный mark, чёрная аллокация, lazy sweep).
 
+Soundness-фикс окна записи (2026-12, пойман на Android): мутации
+old→young ВНЕ окна (между сеттером-выключением и следующим arm;
+сеттер-включение; abort_incremental, сбрасывающий ring) не записаны
+remembered set'ом, а minor пропускал old-walk при включённом
+gogc_compiler_barrier → live young выметался → munmap → SEGV.
+Фикс: `gogc_wb_gapped` (сеттер/abort → следующий minor делает полный
+old-walk; сбрасывает ТОЛЬКО сам old-walk — major не восстанавливает
+инвариант) + major сохраняет кольцо (`WriteBarrier.arm(keep_ring)`,
+`arm_page_barrier_after_major → preserve_wb_ring: true`). Устройство:
+полный сьют 20/20 × 3 + exit=0 (включая gogc_barrier_spec — впервые).
+
 Верификация флейков: `spec_all.cr` — раннер сьюта одной сборкой
 (`crystal build -Dgc_none -Dgcry_block_headers -Dgc_write_barrier
 spec_all.cr`), бинарь гоняется × N без пересборки (флейк-охота на
