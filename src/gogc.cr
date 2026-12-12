@@ -121,10 +121,13 @@ module Gogc
     # Полный major — вызывать в idle-момент (НЕ в кадре).
     # G4: при включённом компиляторном барьере major НАРЕЗАЕТСЯ — цикл
     # открывается здесь, последующие step() докрашивают его слайсами под
-    # дедлайн (STW-часть = бюджет слайса). Финишный слайс делает sweep.
-    # Фолбэк — полный collect, если цикл не открылся.
+    # дедлайн (STW-часть = бюджет слайса). Финишный sweep ленивый — его
+    # несёт СЮДА (idle-слот, не кадр). Фолбэк — полный collect, если цикл
+    # не открылся.
     def idle_major : Nil
       heap = Gcry.default_heap
+      t = timed { heap.run_pending_lazy_sweep }
+      record(t)
       if heap.gogc_compiler_barrier
         t = timed { heap.collect_a_little(@incremental_work) }
         @inc_slices += 1
