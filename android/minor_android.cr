@@ -28,6 +28,10 @@ GC.collect
 heap = Gcry.default_heap
 heap.nursery_enabled = true
 heap.nursery_threshold = 2_u64 * 1024 * 1024
+{% if flag?(:gc_write_barrier) %}
+# компиляторный барьер: фазы минора отражают drain remembered set
+heap.gogc_compiler_barrier = true
+{% end %}
 GC.disable
 
 # мусор young-поколения

@@ -96,6 +96,18 @@ upstream crystal-lang.
 Следующий шаг: STW-суспенд (оставшиеся ~10 мс минора — sweep; см.
 minor_android.cr фазы).
 
+ЧИСТЫЕ ЦИФРЫ (2026-12, marble/SM7475, экран ВЫКЛ, wifi-adb, барьер,
+фикс soundness): minor-фазы (LIVE_MB=5, GARBAGE_MB=1.5):
+minor#0 (gap-walk после включения) pause=5.2, затем тёплые
+pause=0.2-0.6 мс, mark=0.00, sweep=0.77-0.88, clear=0.12-0.15;
+deadline_bench 300 кадров 60 fps churn 6 МБ/с: step p50=0.94,
+p95=4.66, p99=5.13, max=5.13 мс, spikes 0/300 (37 миноров, 2 idle-
+major ~4.5 мс). Прежние «тёплый минор p50 8-12.5 мс» были без
+барьера (old-walk): на устройстве барьер ускоряет минор ~10×.
+Хвост p95/p99 = sweep (~0.8 мс) + idle-major'ы — территория
+lazy-sweep (G4-T02). Экран гасится `input keyevent 26`; MIUI
+блокирует инъекцию power/wakeup из shell — будит только кнопкой.
+
 # {todo|feature} >G1-T02< iOS: включить darwin-путь
 
 aarch64-apple-ios — это darwin; STW через Mach, как bdwgc в egui.cr
