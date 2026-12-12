@@ -86,10 +86,28 @@ puts "wall=#{"%.0f" % total_ms}ms heap=#{"%.1f" % (stats.heap_size / 1_048_576.0
 if mode == "deadline"
   p = sched.step_percentiles
   if p
-    puts "step ops=#{sched.step_ops} p50=#{"%.3f" % p[0]} p95=#{"%.3f" % p[1]} p99=#{"%.3f" % p[2]} max=#{"%.3f" % p[3]} ms (minors=#{sched.minors} inc=#{sched.inc_slices} majors=#{sched.idle_majors})"
+    puts "step ops=#{sched.step_ops} p50=#{"%.3f" % p[0]} p95=#{"%.3f" % p[1]} p99=#{"%.3f" % p[2]} max=#{"%.3f" % p[3]} ms (minors=#{sched.minors} inc=#{sched.inc_slices} inc_steps=#{sched.inc_steps} majors=#{sched.idle_majors})"
+    puts "inc still in progress=#{Gcry.default_heap.incremental_in_progress?} inc_active=#{Gcry.default_heap.incremental_in_progress?}"
     {% if flag?(:gc_write_barrier) %}
       wb = Gcry.default_heap
       puts "wb: ring=#{Gcry::WriteBarrier.count}/#{Gcry::WriteBarrier::CAP} overflow=#{Gcry::WriteBarrier.overflowed?} hits=#{Gcry::WriteBarrier.hits}"
+      if Gcry::WriteBarrier.overflowed?
+        heap2 = Gcry.default_heap
+        stats = Hash(String, Int32).new(0)
+        sizes = Hash(UInt32, Int32).new(0)
+        50_000.times do |i|
+          base = Pointer(Void).new(Gcry::WriteBarrier.obj_at(i % Gcry::WriteBarrier::CAP))
+          if (h = heap2.find_object(base))
+            key = "#{Gcry::BlockHeader.free?(h) ? "free" : "used"}/#{Gcry::BlockHeader.nursery?(h) ? "nur" : "old"}"
+            stats[key] += 1
+            sizes[h.value.size] += 1
+          else
+            stats["no-block"] += 1
+          end
+        end
+        puts "wb dump: #{stats}"
+        puts "wb sizes: #{sizes.to_a.sort_by(&.[1].*(-1))[0, 10]}"
+      end
     {% end %}
   end
 else

@@ -22,7 +22,7 @@
 
 module Gogc
   class Scheduler
-    CAP = 8192
+    CAP = 65_536
 
     @@ring = Slice(Float64).new(CAP) # нс, каждая операция step
     @@n = 0
@@ -36,6 +36,8 @@ module Gogc
     getter idle_majors = 0
     getter minors = 0
     getter inc_slices = 0
+    # Диагностика G4: шаги, заставшие открытый цикл (для сходимости).
+    getter inc_steps = 0
     # Инкрементальные слайсы: рабочие единицы gcry на вызов.
     property incremental_work : Int32 = 64
     # Ужимать nursery-порог при переполнении дедлайна (только для
@@ -72,10 +74,15 @@ module Gogc
 
       # 1. докраска открытого инкрементального цикла (если барьер есть)
       if heap.incremental_in_progress?
+        @inc_steps += 1
         while heap.incremental_in_progress?
-          done = timed { heap.collect_a_little(@incremental_work) }
+          # timed{} возвращает длительность — результат блока ловим сами:
+          # раньше `done` получал наносекунды (всегда truthy) и цикл
+          # рвался после ОДНОГО слайса — major не сходился неделями кадров
+          done = false
+          t = timed { done = heap.collect_a_little(@incremental_work) }
           @inc_slices += 1
-          record(done)
+          record(t)
           break if now_ns - t_start >= budget_ns
           break if done
         end
@@ -111,9 +118,20 @@ module Gogc
       # кучи — сигнал приложению (pending_major?), сборку сделает idle_major.
     end
 
-    # Полный collect — вызывать в idle-момент (НЕ в кадре).
+    # Полный major — вызывать в idle-момент (НЕ в кадре).
+    # G4: при включённом компиляторном барьере major НАРЕЗАЕТСЯ — цикл
+    # открывается здесь, последующие step() докрашивают его слайсами под
+    # дедлайн (STW-часть = бюджет слайса). Финишный слайс делает sweep.
+    # Фолбэк — полный collect, если цикл не открылся.
     def idle_major : Nil
-      t = timed { Gcry.default_heap.collect(release_warm: true) }
+      heap = Gcry.default_heap
+      if heap.gogc_compiler_barrier
+        t = timed { heap.collect_a_little(@incremental_work) }
+        @inc_slices += 1
+        record(t)
+        return if heap.incremental_in_progress?
+      end
+      t = timed { heap.collect(release_warm: true) }
       @idle_majors += 1
       @last_minor_total = GC.stats.total_bytes
       record(t)
