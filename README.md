@@ -74,6 +74,22 @@ old-walk; сбрасывает ТОЛЬКО сам old-walk — major не во�
 `arm_page_barrier_after_major → preserve_wb_ring: true`). Устройство:
 полный сьют 20/20 × 3 + exit=0 (включая gogc_barrier_spec — впервые).
 
+## G4-T01: нарезанный инкрементальный mark (2026-12)
+
+Компиляторный барьер заменяет page-dirty на Darwin/bionic:
+инкрементальный цикл gcry (collect_a_little) теперь sound без
+soft-dirty/mprotect — финишный слайс дренирует remembered set
+(word-scan тел мутированных объектов → mark stack), окно записи
+disarm'ится на время STW-слайсов (MarkStack в raw mmap заливал кольцо
+no-block'ами), кольцо переживает слайсы и major'ы. Scheduler#idle_major
+нарезает major, step() докрашивает слайсами под дедлайн (по пути
+пойман баг: `timed {}` глотал результат блока → докраска рвалась
+после одного слайса). Замер (deadline_bench, 60 fps, churn 6 МБ/с):
+macOS live 40 МБ — p50 0.009 / p95 0.011 / p99 0.02-0.05 мс, 0/900
+спайков, heap стационарен; устройство (SM7475, экран выкл) —
+p50 0.012 / p95 0.022 / p99 0.076 мс. Остаток паузы: финишный sweep
+в стопе (max 11/28 мс) — G4-T02 (lazy sweep гейтится TLAB).
+
 Верификация флейков: `spec_all.cr` — раннер сьюта одной сборкой
 (`crystal build -Dgc_none -Dgcry_block_headers -Dgc_write_barrier
 spec_all.cr`), бинарь гоняется × N без пересборки (флейк-охота на
