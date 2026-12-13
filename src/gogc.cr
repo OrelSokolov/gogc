@@ -61,7 +61,13 @@ module Gogc
                     "остаётся idle-major политика"
       end
       heap.nursery_threshold = @nursery_bytes
-      heap.gogc_compiler_barrier = true
+      # Барьер включаем ТОЛЬКО при реально скомпилированных вызовах:
+      # флаг без -Dgc_write_barrier = drain-only миноры с ПУСТЫМ кольцом
+      # после первого old-walk (gapped сбросится) → выметание live young.
+      {% if flag?(:gc_write_barrier) %}
+        Gcry::WriteBarrier.stub_hit! if ENV["GOGC_STUB_HIT"]? == "1"
+        heap.gogc_compiler_barrier = true
+      {% end %}
       GC.disable
     end
 
@@ -128,7 +134,9 @@ module Gogc
       heap = Gcry.default_heap
       t = timed { heap.run_pending_lazy_sweep }
       record(t)
-      if heap.gogc_compiler_barrier
+      # GOGC_NO_INC=1 — диагностика: без нарезанных циклов, полный
+      # collect (изоляция слоя G4-T01/T02 от barrier/drain слоя)
+      if heap.gogc_compiler_barrier && ENV["GOGC_NO_INC"]? != "1"
         t = timed { heap.collect_a_little(@incremental_work) }
         @inc_slices += 1
         record(t)
