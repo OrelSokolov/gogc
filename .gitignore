@@ -9,3 +9,6 @@ bench/deadline_bench_wb
 bench/pause_bench*
 build_compiler.log
 .crystal/
+
+# шард-зависимости воркбенча (lib/gcry → ../gcry симлинк)
+lib/

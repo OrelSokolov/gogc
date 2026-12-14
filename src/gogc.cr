@@ -17,7 +17,7 @@
 # Без аллокаций в горячем пути: кольцевой буфер наносекунд.
 
 {% if flag?(:gc_none) %}
-  require "../gcry/src/gcry"
+  require "gcry"
 {% end %}
 
 module Gogc

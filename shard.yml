@@ -4,3 +4,12 @@ version: 0.1.0
 description: |
   Training ground for a Go-style GC in Crystal: soundness specs, pause
   meter, compiler-fork write barrier, concurrent mark on top of -Dgc_none.
+
+dependencies:
+  # GC-рантайм: клон sdogruyol/gcry с фиксами gogc (heap-corruption из
+  # chat100k, barrier-ring, incremental mark). branch: gogc-write-barrier
+  # — рабочая ветка форка OrelSokolov/gcry; стоковый sdogruyol/gcry не
+  # содержит этих фикс и для egui.cr-сборок сломан.
+  gcry:
+    github: OrelSokolov/gcry
+    branch: gogc-write-barrier
